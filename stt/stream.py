@@ -9,6 +9,7 @@ over the Live API; speech only, "en" stays empty and the plugin has Claude trans
 Stop: create the file $FA_STOP. The mic closes, the engine finalizes the rest (the English
 lags the spoken text), one last line with "done": true is printed, and the process exits.
 Or "local": Whisper on this Mac (needs requirements-local.txt; $FA_LOCAL_MODEL, $FA_LOCAL_LANG; no key, no live text).
+Or "tinyasr": TinyASR on this computer (needs requirements-tinyasr.txt; $FA_TINY_MODEL, $FA_TINY_VAD; no key, live text).
 Soniox key: $SONIOX_API_KEY or ~/.config/soniox/key.
 Gemini key: $GEMINI_API_KEY or ~/.config/gemini/key. $FA_GEMINI_MODEL: default gemini-3.5-transcribe-live.
 $FA_GEMINI_LANGS: comma list of BCP-47 codes to favour (default "fa-IR"; empty = detect by itself).
@@ -190,6 +191,65 @@ async def local(ff, final, live, lvl):
         final["fa"] = await asyncio.to_thread(run, audio)
 
 
+async def tiny(ff, final, live, lvl):
+    """TinyASR on this computer: free, offline, no key, no GPU, with live text. The live pass only feeds the view;
+    after Stop a full pass reads the whole recording again (about 20x faster than speech). "en" stays empty and the
+    plugin has Claude translate it. The first run downloads the model (~32 MB)."""
+    import tempfile, wave
+    try:
+        from tinyasr import Commit, Model, Partial, StreamLimitError
+    except ImportError:
+        sys.exit("TinyASR not installed: see requirements-tinyasr.txt")
+    pcm, stopped, more = bytearray(), False, asyncio.Event()
+
+    async def read():     # on its own, so a slow model load or download never blocks the mic
+        nonlocal stopped
+        while chunk := await ff.stdout.read(CHUNK):
+            lvl[0] = level(chunk)
+            pcm.extend(chunk)
+            more.set()
+        lvl[0], stopped = 0.0, True
+        more.set()
+
+    reader = asyncio.create_task(read())
+    model = await asyncio.to_thread(lambda: Model(
+        os.environ.get("FA_TINY_MODEL") or "en-fa", vad=os.environ.get("FA_TINY_VAD") or None,
+        threads=min(4, os.cpu_count() or 1)))
+    join = lambda words: "".join((" " if i and not w.join else "") + w.text for i, w in enumerate(words))
+    words, sent = [], 0
+    with model.stream() as stream:
+        while not stopped:
+            await more.wait()
+            more.clear()
+            while not stopped and sent + 1 < len(pcm):
+                part = bytes(pcm[sent: sent + (min(len(pcm) - sent, RATE) & ~1)])   # at most 0.5 s, whole samples
+                sent += len(part)
+                try:
+                    events = await asyncio.to_thread(stream.push, part)
+                except StreamLimitError:   # 5 minutes: the live view stops, the full pass still reads everything
+                    sent = sys.maxsize
+                    break
+                for e in events:
+                    if isinstance(e, Commit):
+                        words += e.words
+                        live["fa"] = join(words)
+                    elif isinstance(e, Partial):
+                        live["fa"] = join([*words, *e.open, *e.tail])
+    await reader
+    if len(pcm) <= RATE:   # under 0.5 s of audio: nothing to read
+        live["fa"] = ""
+        return
+    with tempfile.TemporaryDirectory() as folder:   # transcribe() takes a file; it is deleted right after
+        path = os.path.join(folder, "speech.wav")
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(RATE)
+            w.writeframes(pcm[: len(pcm) // 2 * 2])
+        text = (await asyncio.to_thread(model.transcribe, path)).text.strip()
+    final["fa"], live["fa"] = text or live["fa"], ""
+
+
 async def main():
     if os.path.exists(STOP):
         os.remove(STOP)
@@ -216,7 +276,7 @@ async def main():
 
     ticker = asyncio.create_task(tick())
     watcher = asyncio.create_task(watch())
-    await {"google": google, "local": local}.get(ENGINE, soniox)(ff, final, live, lvl)
+    await {"google": google, "local": local, "tinyasr": tiny}.get(ENGINE, soniox)(ff, final, live, lvl)
     ticker.cancel()
     watcher.cancel()
     print(json.dumps({**snap(), "done": True}, ensure_ascii=False), flush=True)
