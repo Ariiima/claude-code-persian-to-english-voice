@@ -98,20 +98,38 @@ A single tap of <kbd>Space</kbd> still types a space.
 
 ## Speech engines
 
-Change the engine with `/fa engine local`, `/fa engine google` or `/fa engine soniox`, or in `/fa` settings.
+Change the engine with `/fa engine local`, `/fa engine tinyasr`, `/fa engine google` or `/fa engine soniox`, or in `/fa` settings.
 
 | Engine | Cost | Key | Live text | Internet | Status |
 | --- | --- | --- | --- | --- | --- |
 | **Local Whisper** (recommended) | Free | None | No, text appears after you release | Only for the first model download | Built in. Tested on Persian, English and mixed speech on Apple Silicon (`mlx-whisper`). The `faster-whisper` version for Intel, Windows and NVIDIA GPUs runs on the CPU in our test; the GPU is untested. |
+| **TinyASR** | Free | None | Yes | Only for the first model download (32 MB) | Built in. Runs on the CPU, no GPU needed. Packaged for Apple Silicon (macOS 14+) and Linux with Python 3.12+. See [below](#tinyasr). |
 | **Google Gemini** | Free key, no card: [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | Yes | No, text appears after you release | Yes | Built in. Tested. Save the key in `~/.config/gemini/key`. |
 | **Soniox** | Paid | Yes | Yes, with live English translation | Yes | Built in. Save the key in `~/.config/soniox/key`. |
 | **Groq Whisper** | Free key, no card, with daily limits | Yes | No | Yes | Not built in yet. Groq did not answer from Iran when we tried, so we could not test it. |
 
-Local Whisper and Gemini only transcribe. Claude makes the English draft from the transcript. In our test both read Persian with English code words well, and both can swap look-alike words (for example `parseOrder`). Add such words to your [word list](#your-word-list).
+Local Whisper, TinyASR and Gemini only transcribe. Claude makes the English draft from the transcript. In our test Whisper and Gemini read Persian with English code words well, and both can swap look-alike words (for example `parseOrder`). Add such words to your [word list](#your-word-list).
+
+### TinyASR
+
+[TinyASR](https://github.com/dkaraush/tinyasr) is a small open-source recognizer with a model for Persian and English together. To use it, run this in the mod folder, then run `/fa engine tinyasr`:
+
+```sh
+.venv/bin/pip install -r requirements-tinyasr.txt
+```
+
+We compared it with Whisper on the first 24 different sentences of the Persian [FLEURS](https://huggingface.co/datasets/google/fleurs) test set (379 seconds, real speakers), on one Windows PC:
+
+| | Word errors | Letter errors | Time |
+| --- | --- | --- | --- |
+| Whisper `large-v3-turbo` (`faster-whisper`, `int8_float32`, GTX 1650 Ti) | 18.2% | 4.6% | 53 s |
+| TinyASR `en-fa` (CPU, 4 threads) | 6.0% | 1.1% | 20 s |
+
+FLEURS is read speech, without code words. In a few computer-voice clips, both engines still got English code names inside Persian wrong (`parseOrder`), and TinyASR read "تست‌ها" as "دست‌ها". TinyASR is GPL-3.0. It is an optional download and is not part of this repository.
 
 ## Privacy
 
-- **Audio** goes to Soniox (or to Google with `/fa engine google`) only while you record. With `/fa engine local`, audio never leaves your Mac. Recording stops by itself after 5 minutes.
+- **Audio** goes to Soniox (or to Google with `/fa engine google`) only while you record. With `/fa engine local` or `/fa engine tinyasr`, audio never leaves your Mac. Recording stops by itself after 5 minutes.
 - **Text** goes to Anthropic only when the rewrite runs, through your own Claude Code login.
 - **Text for JEV** goes to TypeSafe only when you set a JEV key. It contains your words, their translation and the last 4 messages of the chat.
 - **Your API keys** stay in `~/.config/…` or your environment. They are never written to the mod folder.
@@ -370,9 +388,11 @@ Your mode, auto-send, microphone, hold-Space and shortcut choices are saved in C
 | Variable | Meaning |
 | --- | --- |
 | `SONIOX_API_KEY` | The Soniox key. If it is not set, the key is read from `~/.config/soniox/key`. |
-| `FA_ENGINE` | `soniox` (default), `google` or `local`. |
+| `FA_ENGINE` | `soniox` (default), `google`, `local` or `tinyasr`. |
 | `FA_LOCAL_MODEL` | The Whisper model for `local`. Default on Apple Silicon: `mlx-community/whisper-large-v3-turbo`. Default elsewhere (`faster-whisper`): `large-v3-turbo`. Smaller models (`mlx-community/whisper-small-mlx`, `small`) are faster but make many mistakes in Persian. |
 | `FA_LOCAL_LANG` | A language code for `local`, for example `fa`. Default: detect it. Forcing `fa` turned English-only speech into garbage in tests. |
+| `FA_TINY_MODEL` | The model for `tinyasr`: a name such as `en-fa` (default) or `fa`, or a model file. |
+| `FA_TINY_VAD` | The Silero VAD file for `tinyasr`. Default: download it once. |
 | `GEMINI_API_KEY` | The Gemini key for `google`. If it is not set, the key is read from `~/.config/gemini/key`. |
 | `FA_GEMINI_MODEL` | The Gemini model. Default `gemini-3.5-transcribe-live`. |
 | `FA_GEMINI_LANGS` | BCP-47 codes to favour, comma separated. Default: `fa-IR`. It still reads English words and English-only speech. Empty means the model detects the language, which split `parseOrder` into "parse order" in tests. |
@@ -418,9 +438,10 @@ tools/rewrite_eval.py        runs the rewrite prompts through Claude and checks 
 tools/prompt_ab.py           compares the prompts of a commit with the current prompts
 tools/prompt_ablation.py     removes one part of the prompts at a time and measures the loss
 types/index.d.ts             types of the mod's shared state
-stt/stream.py                microphone → speech engine (Soniox, Gemini or local Whisper)
+stt/stream.py                microphone → speech engine (Soniox, Gemini, local Whisper or TinyASR)
 requirements.txt             Python dependency
 requirements-local.txt       extra dependency for the local Whisper engine
+requirements-tinyasr.txt     extra dependency for the TinyASR engine
 ```
 
 Run the checks from the mod folder. Claude Code writes the type definitions to `.claude-plugin/types/` when it loads the mod, so load it once before you type-check.

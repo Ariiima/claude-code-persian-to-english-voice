@@ -623,3 +623,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await ui.find({ key: 'mode' })).toBeDefined()
   })
 }
+
+test('TinyASR: it only transcribes, so Claude makes the English', async ($, on) => {
+  const prefs = { engine: 'tinyasr', mode: 'exact', autoSend: false, mic: 'default', holdSpace: true, shortcut: null }
+  const t = setup($, on, { said: { fa: 'تست‌ها رو اجرا کن', en: '' }, prefs, reply: 'Run the tests' })
+  await t.hold()
+  await t.release()
+  expect(t.out.modelCalls).toBe(1)
+  expect(t.out.box).toBe('Run the tests')
+  expect(t.out.toasts.join()).not.toContain('did not finish') // that is Soniox's way out, not the normal path here
+})

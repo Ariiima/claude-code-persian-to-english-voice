@@ -1,0 +1,4 @@
+# TinyASR: https://github.com/dkaraush/tinyasr (GPL-3.0), through https://github.com/yshalsager/tinyasr-python
+# Ready-made packages: Apple Silicon (macOS 14+) and Linux x86-64, Python 3.12+. Elsewhere pip builds it and needs Rust.
+-r requirements.txt
+tinyasr>=0.2,<0.3; python_version >= "3.12"

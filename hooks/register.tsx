@@ -30,7 +30,7 @@ async function paths($: EngineInterface): Promise<Paths> {
 const HOLD_GAP_MS = 1000 // a 2nd press within this of the 1st is a repeat, not a tap (covers the OS repeat delay)
 const RELEASE_MS = 700 // no repeat for this long = released
 const FINISH_MS = 5000 // after Stop, wait this long at most for Soniox to finalize the translation
-const LOCAL_FINISH_MS = 120000 // local Whisper reads the whole recording after Stop (and downloads its model on the first run)
+const LOCAL_FINISH_MS = 120000 // local Whisper and TinyASR read the whole recording after Stop (and download their model on the first run)
 const MAX_MS = 5 * 60_000 // a forgotten tap-mode session stops by itself
 const UNDO_MS = 20_000 // how long "Use plain translation" stays
 const LAST = 'lastDictation' // store key: the last recording's words, for /fa last
@@ -68,7 +68,7 @@ const MODES: Record<Mode, { label: string; about: string }> = {
 const MODE_ORDER: Mode[] = ['auto', 'prompt', 'chat', 'spec', 'commit', 'exact']
 
 // Who recognizes the speech. Soniox also translates; Gemini only transcribes, so Claude makes the English.
-const ENGINES: Record<Engine, string> = { soniox: 'Soniox', google: 'Google (Gemini 3.5 Transcribe)', local: 'Local Whisper (free, offline)' }
+const ENGINES: Record<Engine, string> = { soniox: 'Soniox', google: 'Google (Gemini 3.5 Transcribe)', local: 'Local Whisper (free, offline)', tinyasr: 'TinyASR (free, offline, live text)' }
 
 // The rewrite prompts per task kind live in prompts.ts (tools/rewrite_eval.py runs that same object).
 // JEV's `kind` question (jev.ts) picks one; its options are these names.
@@ -598,7 +598,7 @@ async function start($: EngineInterface) {
   if (!isTentative) await update($, live, () => ({ fa: '', en: '', ms: 0 }))
   const p = await paths($)
   const pref = await read($, prefs)
-  const finishMs = pref.engine === 'local' ? LOCAL_FINISH_MS : FINISH_MS
+  const finishMs = pref.engine === 'local' || pref.engine === 'tinyasr' ? LOCAL_FINISH_MS : FINISH_MS
   const env: Record<string, string> = { PATH, HOME: p.home, FA_STOP: STOP, FA_MIC: pref.mic, FA_ENGINE: pref.engine }
   if (context) env.FA_CONTEXT = context.json
   if (pref.engine === 'google') {
@@ -796,7 +796,7 @@ const HELP = `Persian voice
   /fa mode [m]  cleanup: ${MODE_ORDER.join(' · ')}
   /fa polish    cleanup on / off (prompt <-> exact)
   /fa send      auto-send on / off
-  /fa engine [e] speech engine: ${Object.keys(ENGINES).join(' · ')} (google = Gemini 3.5 Transcribe, key in ~/.config/gemini/key; local = Whisper on this Mac, no key)
+  /fa engine [e] speech engine: ${Object.keys(ENGINES).join(' · ')} (google = Gemini 3.5 Transcribe, key in ~/.config/gemini/key; local = Whisper on this Mac, no key; tinyasr = TinyASR on this computer, no key, live text)
   /fa mic [n]   list / choose the microphone
   /fa terms     your word list for recognition (one per line, or "persian = english")
   /fa forget w  remove a word that the plugin learned by mistake
